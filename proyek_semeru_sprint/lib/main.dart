@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'keuangan.dart';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -502,12 +504,17 @@ class _HalamanStokState extends State<HalamanStok> {
         child: ListView(
           children: [
             const DrawerHeader(child: Text('DapurCerdas')),
-            for (final judul in [
-              'Menu & Resep',
-              'Kasir',
-              'Bahan Terbuang',
-              'Laporan',
-            ])
+            ListTile(
+              title: const Text('Keuangan'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HalamanKeuangan()),
+                );
+              },
+            ),
+            for (final judul in ['Menu & Resep', 'Kasir', 'Bahan Terbuang'])
               ListTile(
                 title: Text(judul),
                 onTap: () {
