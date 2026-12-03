@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'keuangan.dart';
+import 'menu.dart';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -514,7 +515,17 @@ class _HalamanStokState extends State<HalamanStok> {
                 );
               },
             ),
-            for (final judul in ['Menu & Resep', 'Kasir', 'Bahan Terbuang'])
+            ListTile(
+              title: const Text('Menu & Resep'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HalamanMenu()),
+                );
+              },
+            ),
+            for (final judul in ['Kasir', 'Bahan Terbuang'])
               ListTile(
                 title: Text(judul),
                 onTap: () {
