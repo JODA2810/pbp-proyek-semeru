@@ -19,6 +19,25 @@ class Kategori {
   const Kategori(this.id, this.nama, this.warna);
 }
 
+String tanggal(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+int selisihHari(DateTime d) {
+  final n = DateTime.now();
+  return DateTime(
+    d.year,
+    d.month,
+    d.day,
+  ).difference(DateTime(n.year, n.month, n.day)).inDays;
+}
+
+String sisaHari(DateTime d) {
+  final h = selisihHari(d);
+  if (h < 0) return 'sudah kedaluwarsa ${-h} hari lalu';
+  if (h == 0) return 'kedaluwarsa hari ini';
+  return '$h hari lagi';
+}
+
 class Bahan {
   int id;
   String nama;
@@ -289,79 +308,111 @@ class _HalamanStokState extends State<HalamanStok> {
     final jumlah = TextEditingController(text: '0');
     final batas = TextEditingController(text: '0');
     int? kat;
+    DateTime? tgl;
 
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tambah bahan'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nama,
-                decoration: const InputDecoration(labelText: 'Nama'),
-              ),
-              TextField(
-                controller: satuan,
-                decoration: const InputDecoration(
-                  labelText: 'Satuan (kg/liter/pcs)',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('Tambah bahan'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nama,
+                  decoration: const InputDecoration(labelText: 'Nama'),
                 ),
-              ),
-              TextField(
-                controller: jumlah,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Jumlah awal'),
-              ),
-              TextField(
-                controller: batas,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Batas minimum'),
-              ),
-              DropdownButtonFormField<int>(
-                hint: const Text('Kategori'),
-                items: [
-                  for (final k in kategori)
-                    DropdownMenuItem(value: k.id, child: Text(k.nama)),
-                ],
-                onChanged: (v) => kat = v,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final j = double.tryParse(jumlah.text) ?? -1;
-              final m = double.tryParse(batas.text) ?? -1;
-              if (nama.text.trim().isEmpty ||
-                  satuan.text.trim().isEmpty ||
-                  j < 0 ||
-                  m < 0) {
-                return;
-              }
-              setState(() {
-                daftarBahan.add(
-                  Bahan(
-                    id: nextId++,
-                    nama: nama.text.trim(),
-                    satuan: satuan.text.trim(),
-                    jumlah: j,
-                    batasMinimum: m,
-                    kategoriId: kat,
+                TextField(
+                  controller: satuan,
+                  decoration: const InputDecoration(
+                    labelText: 'Satuan (kg/liter/pcs)',
                   ),
-                );
-              });
-              simpan();
-              Navigator.pop(ctx);
-            },
-            child: const Text('Simpan'),
+                ),
+                TextField(
+                  controller: jumlah,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Jumlah awal'),
+                ),
+                TextField(
+                  controller: batas,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Batas minimum'),
+                ),
+                DropdownButtonFormField<int>(
+                  hint: const Text('Kategori'),
+                  items: [
+                    for (final k in kategori)
+                      DropdownMenuItem(value: k.id, child: Text(k.nama)),
+                  ],
+                  onChanged: (v) => kat = v,
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event),
+                  title: Text(
+                    tgl == null
+                        ? 'Tanggal kedaluwarsa (opsional)'
+                        : 'Kedaluwarsa: ${tanggal(tgl!)}',
+                  ),
+                  trailing: tgl == null
+                      ? null
+                      : IconButton(
+                          tooltip: 'Hapus tanggal',
+                          icon: const Icon(Icons.clear),
+                          onPressed: () => setDialog(() => tgl = null),
+                        ),
+                  onTap: () async {
+                    final pilih = await showDatePicker(
+                      context: ctx,
+                      initialDate:
+                          tgl ?? DateTime.now().add(const Duration(days: 7)),
+                      firstDate: DateTime.now().subtract(
+                        const Duration(days: 365),
+                      ),
+                      lastDate: DateTime.now().add(const Duration(days: 3650)),
+                    );
+                    if (pilih != null) setDialog(() => tgl = pilih);
+                  },
+                ),
+              ],
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final j = double.tryParse(jumlah.text) ?? -1;
+                final m = double.tryParse(batas.text) ?? -1;
+                if (nama.text.trim().isEmpty ||
+                    satuan.text.trim().isEmpty ||
+                    j < 0 ||
+                    m < 0) {
+                  return;
+                }
+                setState(() {
+                  daftarBahan.add(
+                    Bahan(
+                      id: nextId++,
+                      nama: nama.text.trim(),
+                      satuan: satuan.text.trim(),
+                      jumlah: j,
+                      batasMinimum: m,
+                      kategoriId: kat,
+                      kedaluwarsa: tgl,
+                    ),
+                  );
+                });
+                simpan();
+                Navigator.pop(ctx);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -470,7 +521,9 @@ class _HalamanStokState extends State<HalamanStok> {
           Text('Batas minimum: ${fmt(b.batasMinimum)} ${b.satuan}'),
           Text(b.menipis ? 'Status: menipis' : 'Status: aman'),
           if (b.kedaluwarsa != null)
-            Text('Kedaluwarsa: ${b.kedaluwarsa.toString().substring(0, 10)}'),
+            Text(
+              'Kedaluwarsa: ${tanggal(b.kedaluwarsa!)} (${sisaHari(b.kedaluwarsa!)})',
+            ),
           const SizedBox(height: 16),
           ElevatedButton(
             onPressed: () => formTransaksi(b),
@@ -605,7 +658,22 @@ class _HalamanStokState extends State<HalamanStok> {
                                 child: Text(b.nama[0]),
                               ),
                               title: Text(b.nama),
-                              subtitle: Text(k?.nama ?? 'Tanpa kategori'),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(k?.nama ?? 'Tanpa kategori'),
+                                  if (b.kedaluwarsa != null)
+                                    Text(
+                                      'Kedaluwarsa ${tanggal(b.kedaluwarsa!)} (${sisaHari(b.kedaluwarsa!)})',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: selisihHari(b.kedaluwarsa!) <= 7
+                                            ? Colors.red
+                                            : null,
+                                      ),
+                                    ),
+                                ],
+                              ),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
