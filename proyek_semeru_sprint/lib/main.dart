@@ -216,6 +216,7 @@ class _HalamanStokState extends State<HalamanStok> {
       jumlah: 12,
       batasMinimum: 5,
       kategoriId: 1,
+      kedaluwarsa: DateTime.now().add(const Duration(days: 90)),
     ),
     Bahan(
       id: 2,
@@ -233,6 +234,7 @@ class _HalamanStokState extends State<HalamanStok> {
       jumlah: 100,
       batasMinimum: 50,
       kategoriId: 4,
+      kedaluwarsa: DateTime.now().add(const Duration(days: 365)),
     ),
   ];
 
@@ -352,7 +354,7 @@ class _HalamanStokState extends State<HalamanStok> {
                   leading: const Icon(Icons.event),
                   title: Text(
                     tgl == null
-                        ? 'Tanggal kedaluwarsa (opsional)'
+                        ? 'Tanggal kedaluwarsa (wajib diisi)'
                         : 'Kedaluwarsa: ${tanggal(tgl!)}',
                   ),
                   trailing: tgl == null
@@ -391,6 +393,14 @@ class _HalamanStokState extends State<HalamanStok> {
                     satuan.text.trim().isEmpty ||
                     j < 0 ||
                     m < 0) {
+                  return;
+                }
+                if (tgl == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Tanggal kedaluwarsa wajib diisi'),
+                    ),
+                  );
                   return;
                 }
                 setState(() {
@@ -466,7 +476,7 @@ class _HalamanStokState extends State<HalamanStok> {
                   leading: const Icon(Icons.event),
                   title: Text(
                     tgl == null
-                        ? 'Tanggal kedaluwarsa (opsional)'
+                        ? 'Tanggal kedaluwarsa (wajib diisi)'
                         : 'Kedaluwarsa: ${tanggal(tgl!)}',
                   ),
                   trailing: tgl == null
@@ -505,6 +515,14 @@ class _HalamanStokState extends State<HalamanStok> {
                     satuan.text.trim().isEmpty ||
                     j < 0 ||
                     m < 0) {
+                  return;
+                }
+                if (tgl == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Tanggal kedaluwarsa wajib diisi'),
+                    ),
+                  );
                   return;
                 }
                 setState(() {
