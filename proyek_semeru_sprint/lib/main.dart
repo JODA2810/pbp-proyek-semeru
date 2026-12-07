@@ -417,6 +417,115 @@ class _HalamanStokState extends State<HalamanStok> {
     );
   }
 
+  Future<void> formUbah(Bahan b) async {
+    final nama = TextEditingController(text: b.nama);
+    final satuan = TextEditingController(text: b.satuan);
+    final jumlah = TextEditingController(text: fmt(b.jumlah));
+    final batas = TextEditingController(text: fmt(b.batasMinimum));
+    int? kat = b.kategoriId;
+    DateTime? tgl = b.kedaluwarsa;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('Ubah bahan'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nama,
+                  decoration: const InputDecoration(labelText: 'Nama'),
+                ),
+                TextField(
+                  controller: satuan,
+                  decoration: const InputDecoration(labelText: 'Satuan'),
+                ),
+                TextField(
+                  controller: jumlah,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Jumlah'),
+                ),
+                TextField(
+                  controller: batas,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Batas minimum'),
+                ),
+                DropdownButtonFormField<int>(
+                  initialValue: kat,
+                  hint: const Text('Kategori'),
+                  items: [
+                    for (final k in kategori)
+                      DropdownMenuItem(value: k.id, child: Text(k.nama)),
+                  ],
+                  onChanged: (v) => kat = v,
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event),
+                  title: Text(
+                    tgl == null
+                        ? 'Tanggal kedaluwarsa (opsional)'
+                        : 'Kedaluwarsa: ${tanggal(tgl!)}',
+                  ),
+                  trailing: tgl == null
+                      ? null
+                      : IconButton(
+                          tooltip: 'Hapus tanggal',
+                          icon: const Icon(Icons.clear),
+                          onPressed: () => setDialog(() => tgl = null),
+                        ),
+                  onTap: () async {
+                    final pilih = await showDatePicker(
+                      context: ctx,
+                      initialDate:
+                          tgl ?? DateTime.now().add(const Duration(days: 7)),
+                      firstDate: DateTime.now().subtract(
+                        const Duration(days: 365),
+                      ),
+                      lastDate: DateTime.now().add(const Duration(days: 3650)),
+                    );
+                    if (pilih != null) setDialog(() => tgl = pilih);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final j = double.tryParse(jumlah.text) ?? -1;
+                final m = double.tryParse(batas.text) ?? -1;
+                if (nama.text.trim().isEmpty ||
+                    satuan.text.trim().isEmpty ||
+                    j < 0 ||
+                    m < 0) {
+                  return;
+                }
+                setState(() {
+                  b.nama = nama.text.trim();
+                  b.satuan = satuan.text.trim();
+                  b.jumlah = j;
+                  b.batasMinimum = m;
+                  b.kategoriId = kat;
+                  b.kedaluwarsa = tgl;
+                });
+                simpan();
+                Navigator.pop(ctx);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void catat(Bahan b, String jenis, double jml) {
     if (jml <= 0) return;
     if (jenis == 'keluar' && jml > b.jumlah) {
@@ -528,6 +637,11 @@ class _HalamanStokState extends State<HalamanStok> {
           ElevatedButton(
             onPressed: () => formTransaksi(b),
             child: const Text('Catat stok masuk/keluar'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: () => formUbah(b),
+            child: const Text('Ubah data bahan'),
           ),
         ],
       ),
@@ -683,6 +797,11 @@ class _HalamanStokState extends State<HalamanStok> {
                                       fontWeight: FontWeight.bold,
                                       color: b.menipis ? Colors.red : null,
                                     ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Ubah ${b.nama}',
+                                    icon: const Icon(Icons.edit_outlined),
+                                    onPressed: () => formUbah(b),
                                   ),
                                   IconButton(
                                     tooltip: 'Hapus ${b.nama}',
