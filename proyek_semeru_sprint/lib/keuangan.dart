@@ -48,6 +48,39 @@ class Catatan {
   );
 }
 
+// Tambah catatan langsung ke penyimpanan keuangan (dipakai kasir saat bayar).
+// HalamanKeuangan membaca ulang data ini setiap kali dibuka.
+Future<void> tambahCatatanKeuangan(
+  String jenis,
+  int jumlah,
+  String keterangan,
+) async {
+  final p = await SharedPreferences.getInstance();
+  final teks = p.getString('keuangan');
+  final daftar = teks == null
+      ? <Catatan>[]
+      : (jsonDecode(teks) as List)
+            .map((e) => Catatan.fromJson(e as Map<String, dynamic>))
+            .toList();
+  var id = DateTime.now().millisecondsSinceEpoch;
+  while (daftar.any((c) => c.id == id)) {
+    id++;
+  }
+  daftar.add(
+    Catatan(
+      id: id,
+      jenis: jenis,
+      jumlah: jumlah,
+      keterangan: keterangan,
+      tanggal: DateTime.now(),
+    ),
+  );
+  await p.setString(
+    'keuangan',
+    jsonEncode(daftar.map((e) => e.toJson()).toList()),
+  );
+}
+
 // ---------- Halaman keuangan ----------
 class HalamanKeuangan extends StatefulWidget {
   const HalamanKeuangan({super.key});
@@ -271,6 +304,26 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
       floatingActionButton: FloatingActionButton(
         onPressed: formTambah,
         child: const Icon(Icons.add),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: 1,
+        onDestinationSelected: (i) {
+          if (i == 0 && Navigator.canPop(context)) {
+            Navigator.pop(context);
+          }
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2),
+            label: 'Bahan',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: Icon(Icons.account_balance_wallet),
+            label: 'Keuangan',
+          ),
+        ],
       ),
       body: LayoutBuilder(
         builder: (context, c) {

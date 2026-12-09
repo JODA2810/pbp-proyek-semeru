@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'kasir.dart';
 import 'keuangan.dart';
 
 import 'package:flutter/material.dart';
@@ -737,32 +738,66 @@ class _HalamanStokState extends State<HalamanStok> {
           children: [
             const DrawerHeader(child: Text('DapurCerdas')),
             ListTile(
-              title: const Text('Keuangan'),
+              title: const Text('Menu & Resep'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const HalamanKeuangan()),
+                  MaterialPageRoute(builder: (_) => const HalamanMenu()),
                 );
               },
             ),
-            for (final judul in ['Menu & Resep', 'Kasir', 'Bahan Terbuang'])
-              ListTile(
-                title: Text(judul),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => LayarKosong(judul)),
-                  );
-                },
-              ),
+            ListTile(
+              title: const Text('Kasir'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const HalamanKasir()),
+                );
+              },
+            ),
+            ListTile(
+              title: const Text('Bahan Terbuang'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const LayarKosong('Bahan Terbuang'),
+                  ),
+                );
+              },
+            ),
           ],
         ),
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: formTambah,
         child: const Icon(Icons.add),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: 0,
+        onDestinationSelected: (i) {
+          if (i == 1) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const HalamanKeuangan()),
+            );
+          }
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2),
+            label: 'Bahan',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: Icon(Icons.account_balance_wallet),
+            label: 'Keuangan',
+          ),
+        ],
       ),
       body: LayoutBuilder(
         builder: (context, c) {
