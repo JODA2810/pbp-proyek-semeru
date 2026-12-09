@@ -4,6 +4,9 @@ import 'keuangan.dart';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:image_picker/image_picker.dart';
 
 void main() {
   runApp(const DapurCerdasApp());
@@ -46,6 +49,7 @@ class Bahan {
   double batasMinimum;
   DateTime? kedaluwarsa;
   int? kategoriId;
+  String? foto;
 
   Bahan({
     required this.id,
@@ -55,6 +59,7 @@ class Bahan {
     this.batasMinimum = 0,
     this.kedaluwarsa,
     this.kategoriId,
+    this.foto,
   });
 
   bool get menipis => jumlah <= batasMinimum;
@@ -67,6 +72,7 @@ class Bahan {
     'batasMinimum': batasMinimum,
     'kedaluwarsa': kedaluwarsa?.toIso8601String(),
     'kategoriId': kategoriId,
+    'foto': foto,
   };
 
   factory Bahan.fromJson(Map<String, dynamic> j) => Bahan(
@@ -79,6 +85,7 @@ class Bahan {
         ? null
         : DateTime.parse(j['kedaluwarsa'] as String),
     kategoriId: j['kategoriId'] as int?,
+    foto: j['foto'] as String?,
   );
 }
 
@@ -279,6 +286,33 @@ class _HalamanStokState extends State<HalamanStok> {
       if (k.id == id) return k;
     }
     return null;
+  }
+
+  // Fitur perangkat: kamera hanya di Android/iOS. Platform lain memakai
+  // pemilih berkas sebagai fallback.
+  bool get adaKamera =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  Future<void> ambilFoto(Bahan b) async {
+    try {
+      final f = await ImagePicker().pickImage(
+        source: adaKamera ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 600,
+        imageQuality: 60,
+      );
+      if (f == null) return;
+      final bytes = await f.readAsBytes();
+      if (!mounted) return;
+      setState(() => b.foto = base64Encode(bytes));
+      simpan();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Foto tidak bisa diambil')));
+    }
   }
 
   // ---------- Pencarian + filter ----------
@@ -661,6 +695,19 @@ class _HalamanStokState extends State<HalamanStok> {
             onPressed: () => formUbah(b),
             child: const Text('Ubah data bahan'),
           ),
+          const SizedBox(height: 8),
+          if (b.foto != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Image.memory(base64Decode(b.foto!), height: 160),
+            ),
+          OutlinedButton.icon(
+            onPressed: () => ambilFoto(b),
+            icon: const Icon(Icons.photo_camera),
+            label: Text(
+              adaKamera ? 'Foto bahan (kamera)' : 'Unggah foto bahan (berkas)',
+            ),
+          ),
         ],
       ),
     );
@@ -785,9 +832,22 @@ class _HalamanStokState extends State<HalamanStok> {
                             onDismissed: (_) => hapusBahan(b),
                             child: ListTile(
                               selected: lebar && dipilih == b,
-                              leading: CircleAvatar(
-                                backgroundColor: k?.warna ?? Colors.grey,
-                                child: Text(b.nama[0]),
+                              leading: GestureDetector(
+                                onTap: () => ambilFoto(b),
+                                child: b.foto != null
+                                    ? CircleAvatar(
+                                        backgroundImage: MemoryImage(
+                                          base64Decode(b.foto!),
+                                        ),
+                                      )
+                                    : CircleAvatar(
+                                        backgroundColor:
+                                            k?.warna ?? Colors.grey,
+                                        child: const Icon(
+                                          Icons.add_a_photo,
+                                          size: 18,
+                                        ),
+                                      ),
                               ),
                               title: Text(b.nama),
                               subtitle: Column(
