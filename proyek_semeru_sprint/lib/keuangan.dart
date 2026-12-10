@@ -48,6 +48,39 @@ class Catatan {
   );
 }
 
+// Tambah catatan langsung ke penyimpanan keuangan (dipakai kasir saat bayar).
+// HalamanKeuangan membaca ulang data ini setiap kali dibuka.
+Future<void> tambahCatatanKeuangan(
+  String jenis,
+  int jumlah,
+  String keterangan,
+) async {
+  final p = await SharedPreferences.getInstance();
+  final teks = p.getString('keuangan');
+  final daftar = teks == null
+      ? <Catatan>[]
+      : (jsonDecode(teks) as List)
+            .map((e) => Catatan.fromJson(e as Map<String, dynamic>))
+            .toList();
+  var id = DateTime.now().millisecondsSinceEpoch;
+  while (daftar.any((c) => c.id == id)) {
+    id++;
+  }
+  daftar.add(
+    Catatan(
+      id: id,
+      jenis: jenis,
+      jumlah: jumlah,
+      keterangan: keterangan,
+      tanggal: DateTime.now(),
+    ),
+  );
+  await p.setString(
+    'keuangan',
+    jsonEncode(daftar.map((e) => e.toJson()).toList()),
+  );
+}
+
 // ---------- Halaman keuangan ----------
 class HalamanKeuangan extends StatefulWidget {
   const HalamanKeuangan({super.key});
@@ -272,58 +305,175 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
         onPressed: formTambah,
         child: const Icon(Icons.add),
       ),
-      body: Column(
-        children: [
-          kartuRingkasan(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                for (final f in ['semua', 'pemasukan', 'pengeluaran'])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(f),
-                      selected: filter == f,
-                      onSelected: (_) => setState(() => filter = f),
-                    ),
-                  ),
-              ],
-            ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: 1,
+        onDestinationSelected: (i) {
+          if (i == 0 && Navigator.canPop(context)) {
+            Navigator.pop(context);
+          }
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2),
+            label: 'Bahan',
           ),
-          Expanded(
-            child: data.isEmpty
-                ? const Center(child: Text('Belum ada catatan'))
-                : ListView.builder(
-                    itemCount: data.length,
-                    itemBuilder: (context, i) {
-                      final c = data[i];
-                      final masuk = c.jenis == 'masuk';
-                      return Dismissible(
-                        key: ValueKey(c.id),
-                        background: Container(color: Colors.red),
-                        confirmDismiss: (_) => tanyaHapus(c),
-                        onDismissed: (_) => hapus(c),
-                        child: ListTile(
-                          leading: Icon(
-                            masuk ? Icons.arrow_downward : Icons.arrow_upward,
-                            color: masuk ? Colors.green : Colors.red,
-                          ),
-                          title: Text(c.keterangan),
-                          subtitle: Text(c.tanggal.toString().substring(0, 10)),
-                          trailing: Text(
-                            '${masuk ? '+' : '-'}${rupiah(c.jumlah)}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: masuk ? Colors.green : Colors.red,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+          NavigationDestination(
+            icon: Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: Icon(Icons.account_balance_wallet),
+            label: 'Keuangan',
           ),
         ],
+      ),
+      body: LayoutBuilder(
+        builder: (context, c) {
+          final expanded = c.maxWidth >= 840;
+          final medium = c.maxWidth >= 600 && !expanded;
+          return Column(
+            children: [
+              (medium || expanded) ? ringkasanBaris() : kartuRingkasan(),
+              filterChips(),
+              Expanded(
+                child: data.isEmpty
+                    ? const Center(child: Text('Belum ada catatan'))
+                    : expanded
+                    ? tabel(data)
+                    : daftar(data),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget kotak(String judul, String isi, Color? warna) {
+    return Expanded(
+      child: Card(
+        margin: const EdgeInsets.all(8),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(judul),
+              Text(
+                isi,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: warna,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget ringkasanBaris() {
+    return Row(
+      children: [
+        kotak('Saldo', rupiah(saldo), saldo < 0 ? Colors.red : null),
+        kotak('Pemasukan', rupiah(totalMasuk), Colors.green),
+        kotak('Pengeluaran', rupiah(totalKeluar), Colors.red),
+      ],
+    );
+  }
+
+  Widget filterChips() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          for (final f in ['semua', 'pemasukan', 'pengeluaran'])
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(f),
+                selected: filter == f,
+                onSelected: (_) => setState(() => filter = f),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget daftar(List<Catatan> data) {
+    return ListView.builder(
+      itemCount: data.length,
+      itemBuilder: (context, i) {
+        final c = data[i];
+        final masuk = c.jenis == 'masuk';
+        return Dismissible(
+          key: ValueKey(c.id),
+          background: Container(color: Colors.red),
+          confirmDismiss: (_) => tanyaHapus(c),
+          onDismissed: (_) => hapus(c),
+          child: ListTile(
+            leading: Icon(
+              masuk ? Icons.arrow_downward : Icons.arrow_upward,
+              color: masuk ? Colors.green : Colors.red,
+            ),
+            title: Text(c.keterangan),
+            subtitle: Text(c.tanggal.toString().substring(0, 10)),
+            trailing: Text(
+              '${masuk ? '+' : '-'}${rupiah(c.jumlah)}',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: masuk ? Colors.green : Colors.red,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget tabel(List<Catatan> data) {
+    return SingleChildScrollView(
+      child: SizedBox(
+        width: double.infinity,
+        child: DataTable(
+          columns: const [
+            DataColumn(label: Text('Tanggal')),
+            DataColumn(label: Text('Keterangan')),
+            DataColumn(label: Text('Jenis')),
+            DataColumn(label: Text('Jumlah'), numeric: true),
+            DataColumn(label: Text('')),
+          ],
+          rows: [
+            for (final c in data)
+              DataRow(
+                cells: [
+                  DataCell(Text(c.tanggal.toString().substring(0, 10))),
+                  DataCell(Text(c.keterangan)),
+                  DataCell(
+                    Text(c.jenis == 'masuk' ? 'Pemasukan' : 'Pengeluaran'),
+                  ),
+                  DataCell(
+                    Text(
+                      rupiah(c.jumlah),
+                      style: TextStyle(
+                        color: c.jenis == 'masuk' ? Colors.green : Colors.red,
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    IconButton(
+                      tooltip: 'Hapus',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        if (await tanyaHapus(c)) hapus(c);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
