@@ -6,6 +6,7 @@ import '../../models/bahan.dart';
 import '../../models/kategori.dart';
 import '../../models/transaksi.dart';
 import '../../services/foto.dart';
+import '../../services/penyimpanan_kategori.dart';
 import '../../services/penyimpanan_stok.dart';
 import '../../utils/format.dart';
 import '../../utils/tanggal.dart';
@@ -28,7 +29,7 @@ class HalamanStok extends StatefulWidget {
 }
 
 class _HalamanStokState extends State<HalamanStok> {
-  final List<Kategori> kategori = daftarKategori;
+  List<Kategori> kategori = [];
 
   List<Bahan> daftarBahan = [];
   List<Transaksi> riwayat = [];
@@ -54,13 +55,22 @@ class _HalamanStokState extends State<HalamanStok> {
   // ---------- Penyimpanan lokal ----------
   Future<void> muat() async {
     final hasil = await muatStok();
+    final daftarKategori = await muatKategori();
     if (!mounted) return;
     setState(() {
       daftarBahan = hasil.daftarBahan;
       riwayat = hasil.riwayat;
       nextId = hasil.nextId;
+      kategori = daftarKategori;
       memuat = false;
     });
+  }
+
+  /// Muat ulang kategori saja (mis. setelah kategori baru dibuat di form).
+  Future<void> muatUlangKategori() async {
+    final daftarKategori = await muatKategori();
+    if (!mounted) return;
+    setState(() => kategori = daftarKategori);
   }
 
   Future<void> simpan() =>
@@ -114,6 +124,8 @@ class _HalamanStokState extends State<HalamanStok> {
   Future<void> formTambah() async {
     final hasil = await tampilkanFormBahan(context, kategori: kategori);
     if (hasil == null || !mounted) return;
+    if (hasil.kategoriBaru != null) await muatUlangKategori();
+    if (!mounted) return;
     setState(() {
       daftarBahan.add(
         Bahan(
@@ -137,6 +149,8 @@ class _HalamanStokState extends State<HalamanStok> {
       kategori: kategori,
     );
     if (hasil == null || !mounted) return;
+    if (hasil.kategoriBaru != null) await muatUlangKategori();
+    if (!mounted) return;
     setState(() {
       b.nama = hasil.nama;
       b.satuan = hasil.satuan;
@@ -162,7 +176,10 @@ class _HalamanStokState extends State<HalamanStok> {
     }
     setState(() {
       b.jumlah += jenis == 'masuk' ? jml : -jml;
-      riwayat.insert(0, Transaksi(b.id, b.nama, jenis, jml, DateTime.now()));
+      riwayat.insert(
+        0,
+        Transaksi(b.id, b.nama, jenis, jml, DateTime.now(), satuan: b.satuan),
+      );
     });
     simpan();
   }
@@ -220,7 +237,10 @@ class _HalamanStokState extends State<HalamanStok> {
             icon: const Icon(Icons.history),
             onPressed: () => Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => HalamanRiwayat(riwayat)),
+              MaterialPageRoute(
+                builder: (_) =>
+                    HalamanRiwayat(riwayat, daftarBahan: daftarBahan),
+              ),
             ),
           ),
         ],
@@ -241,12 +261,15 @@ class _HalamanStokState extends State<HalamanStok> {
             ),
             ListTile(
               title: const Text('Kasir'),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(context);
-                Navigator.push(
+                await Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const HalamanKasir()),
                 );
+                // Penjualan di kasir memotong stok; muat ulang agar
+                // daftar bahan dan riwayat di sini mutakhir.
+                if (mounted) muat();
               },
             ),
             ListTile(

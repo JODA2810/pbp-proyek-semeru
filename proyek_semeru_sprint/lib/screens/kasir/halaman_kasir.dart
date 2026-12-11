@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../models/menu_makanan.dart';
 import '../../services/penyimpanan_keuangan.dart';
 import '../../services/penyimpanan_menu.dart';
+import '../../services/penyimpanan_stok.dart';
+import '../../services/potong_stok_resep.dart';
 import '../../utils/format.dart';
 import '../../widgets/dialog_bayar.dart';
 import '../../widgets/keranjang.dart';
@@ -89,6 +91,16 @@ class _HalamanKasirState extends State<HalamanKasir> {
     final items = itemKeranjang;
     final t = total;
 
+    // Periksa resep & stok dulu; bayar diblokir bila tidak bisa dipotong.
+    final stok = await muatStok();
+    if (!mounted) return;
+    final gagal = validasiPotongStok(items, stok.daftarBahan);
+    if (gagal != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(gagal)));
+      return;
+    }
+
     final ya = await tampilkanDialogBayar(context, items: items, total: t);
     if (ya != true || !mounted) return;
 
@@ -96,6 +108,19 @@ class _HalamanKasirState extends State<HalamanKasir> {
     try {
       final ket =
           'Penjualan kasir: ${items.map((e) => '${e.$1.nama} x${e.$2}').join(', ')}';
+      // Potong bahan sesuai resep dan catat pengurangannya ke riwayat stok.
+      final transaksiBaru = potongStokResep(
+        items,
+        stok.daftarBahan,
+        tanggal: DateTime.now(),
+        keterangan: ket,
+      );
+      stok.riwayat.insertAll(0, transaksiBaru);
+      await simpanStok(
+        daftarBahan: stok.daftarBahan,
+        riwayat: stok.riwayat,
+        nextId: stok.nextId,
+      );
       await tambahCatatanKeuangan('masuk', t, ket);
       setState(() => keranjang.clear());
       if (!mounted) return;

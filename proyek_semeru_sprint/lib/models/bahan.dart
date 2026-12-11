@@ -1,3 +1,20 @@
+/// Pilihan satuan bawaan untuk dropdown form bahan. Satuan di luar daftar
+/// ini tetap bisa disimpan lewat opsi 'Lainnya…' (teks bebas).
+const daftarSatuan = [
+  'kg',
+  'gram',
+  'liter',
+  'ml',
+  'pcs',
+  'buah',
+  'bungkus',
+  'botol',
+  'kaleng',
+  'pack',
+  'dus',
+  'sendok',
+];
+
 class Bahan {
   int id;
   String nama;
@@ -35,7 +52,8 @@ class Bahan {
   factory Bahan.fromJson(Map<String, dynamic> j) => Bahan(
     id: j['id'] as int,
     nama: j['nama'] as String,
-    satuan: j['satuan'] as String,
+    // Data lama yang satuan-nya masih 'pak' dinormalisasi ke 'pack'.
+    satuan: (j['satuan'] as String) == 'pak' ? 'pack' : j['satuan'] as String,
     jumlah: (j['jumlah'] as num).toDouble(),
     batasMinimum: (j['batasMinimum'] as num).toDouble(),
     kedaluwarsa: j['kedaluwarsa'] == null

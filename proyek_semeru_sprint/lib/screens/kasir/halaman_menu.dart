@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../models/bahan.dart';
 import '../../models/menu_makanan.dart';
 import '../../services/penyimpanan_menu.dart';
+import '../../services/penyimpanan_stok.dart';
 import '../../utils/format.dart';
 import '../../widgets/dialog_hapus.dart';
 import '../../widgets/form_menu.dart';
@@ -16,6 +18,7 @@ class HalamanMenu extends StatefulWidget {
 
 class _HalamanMenuState extends State<HalamanMenu> {
   List<MenuMakanan> daftarMenu = [];
+  List<Bahan> daftarBahan = [];
   bool memuat = true;
 
   @override
@@ -26,15 +29,32 @@ class _HalamanMenuState extends State<HalamanMenu> {
 
   Future<void> muat() async {
     final hasil = await muatMenu();
+    final stok = await muatStok();
     if (!mounted) return;
     setState(() {
       daftarMenu = hasil;
+      daftarBahan = stok.daftarBahan;
       memuat = false;
     });
   }
 
+  Bahan? cariBahan(int id) {
+    for (final b in daftarBahan) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
+
   Future<void> formMenu([MenuMakanan? m]) async {
-    final hasil = await tampilkanFormMenu(context, awal: m);
+    // Muat ulang bahan agar pilihan resep selalu mutakhir.
+    final stok = await muatStok();
+    if (!mounted) return;
+    setState(() => daftarBahan = stok.daftarBahan);
+    final hasil = await tampilkanFormMenu(
+      context,
+      awal: m,
+      daftarBahan: daftarBahan,
+    );
     if (hasil == null || !mounted) return;
     setState(() {
       if (m == null) {
@@ -43,11 +63,13 @@ class _HalamanMenuState extends State<HalamanMenu> {
             id: DateTime.now().millisecondsSinceEpoch,
             nama: hasil.nama,
             harga: hasil.harga,
+            resep: hasil.resep,
           ),
         );
       } else {
         m.nama = hasil.nama;
         m.harga = hasil.harga;
+        m.resep = hasil.resep;
       }
     });
     simpanMenu(daftarMenu);
@@ -99,7 +121,14 @@ class _HalamanMenuState extends State<HalamanMenu> {
                   subtitle: Text(
                     m.resep.isEmpty
                         ? rupiah(m.harga)
-                        : '${rupiah(m.harga)} • ${m.resep.length} bahan resep',
+                        : [
+                            rupiah(m.harga),
+                            for (final r in m.resep)
+                              if (cariBahan(r.bahanId) case final b?)
+                                '• ${b.nama}: ${fmt(r.jumlah)} ${b.satuan}'
+                              else
+                                '• Bahan resep tidak ditemukan',
+                          ].join('\n'),
                   ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,

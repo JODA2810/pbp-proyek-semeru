@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/catatan.dart';
 import '../utils/format.dart';
+import '../utils/tanggal.dart';
 
 /// Kartu ringkasan keuangan (tata letak sempit).
 class KartuRingkasan extends StatelessWidget {
@@ -175,7 +176,7 @@ class DaftarCatatan extends StatelessWidget {
               color: masuk ? Colors.green : Colors.red,
             ),
             title: Text(c.keterangan),
-            subtitle: Text(c.tanggal.toString().substring(0, 10)),
+            subtitle: Text(tanggalJam(c.tanggal)),
             trailing: Text(
               '${masuk ? '+' : '-'}${rupiah(c.jumlah)}',
               style: TextStyle(
@@ -209,7 +210,7 @@ class TabelCatatan extends StatelessWidget {
         width: double.infinity,
         child: DataTable(
           columns: const [
-            DataColumn(label: Text('Tanggal')),
+            DataColumn(label: Text('Tanggal & Jam')),
             DataColumn(label: Text('Keterangan')),
             DataColumn(label: Text('Jenis')),
             DataColumn(label: Text('Jumlah'), numeric: true),
@@ -219,7 +220,7 @@ class TabelCatatan extends StatelessWidget {
             for (final c in data)
               DataRow(
                 cells: [
-                  DataCell(Text(c.tanggal.toString().substring(0, 10))),
+                  DataCell(Text(tanggalJam(c.tanggal))),
                   DataCell(Text(c.keterangan)),
                   DataCell(
                     Text(c.jenis == 'masuk' ? 'Pemasukan' : 'Pengeluaran'),
