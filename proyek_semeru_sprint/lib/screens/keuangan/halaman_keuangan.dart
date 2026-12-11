@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../models/catatan.dart';
 import '../../services/penyimpanan_keuangan.dart';
 import '../../utils/format.dart';
+import '../../utils/tanggal.dart';
 import '../../widgets/dialog_hapus.dart';
 import '../../widgets/ringkasan_keuangan.dart';
 
@@ -63,6 +63,7 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
     final jumlah = TextEditingController();
     final ket = TextEditingController();
     String jenis = 'masuk';
+    DateTime tanggalPilihan = DateTime.now();
 
     await showDialog(
       context: context,
@@ -91,7 +92,7 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
                 TextField(
                   controller: jumlah,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: const [PemformatRibuan()],
                   decoration: const InputDecoration(
                     labelText: 'Jumlah (Rp)',
                     prefixText: 'Rp ',
@@ -103,6 +104,26 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
                     labelText: 'Keterangan (misal: penjualan, beli susu)',
                   ),
                 ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event),
+                  title: Text(
+                    'Tanggal: ${tanggalJam(gabungTanggalJam(tanggalPilihan, DateTime.now()))}',
+                  ),
+                  onTap: () async {
+                    final pilih = await showDatePicker(
+                      context: ctx,
+                      initialDate: tanggalPilihan,
+                      firstDate: DateTime.now().subtract(
+                        const Duration(days: 365),
+                      ),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (pilih != null) {
+                      setDialog(() => tanggalPilihan = pilih);
+                    }
+                  },
+                ),
               ],
             ),
           ),
@@ -113,7 +134,7 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
             ),
             ElevatedButton(
               onPressed: () {
-                final j = int.tryParse(jumlah.text) ?? 0;
+                final j = parseRupiah(jumlah.text);
                 if (j <= 0 || ket.text.trim().isEmpty) return;
                 setState(() {
                   catatan.add(
@@ -122,7 +143,8 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
                       jenis: jenis,
                       jumlah: j,
                       keterangan: ket.text.trim(),
-                      tanggal: DateTime.now(),
+                      // Tanggal dari picker + jam sekarang (tanpa pemilih jam).
+                      tanggal: gabungTanggalJam(tanggalPilihan, DateTime.now()),
                     ),
                   );
                 });
