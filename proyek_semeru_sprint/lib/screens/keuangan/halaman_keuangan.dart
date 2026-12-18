@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/catatan.dart';
+import '../../services/auth_service.dart';
 import '../../services/penyimpanan_keuangan.dart';
 import '../../utils/format.dart';
 import '../../utils/tanggal.dart';
@@ -19,23 +20,50 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
   String filter = 'semua';
   bool memuat = true;
 
+  bool get _owner => AuthService.instance.isOwner;
+
   @override
   void initState() {
     super.initState();
     muat();
   }
 
-  // ---------- Penyimpanan lokal ----------
-  Future<void> muat() async {
-    final hasil = await muatKeuangan();
+  // ---------- Helper ----------
+  void _pesan(String teks) {
     if (!mounted) return;
-    setState(() {
-      catatan = hasil;
-      memuat = false;
-    });
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(content: Text(teks)));
   }
 
-  Future<void> simpan() => simpanKeuangan(catatan);
+  /// Catatan otomatis dari kasir (penjualan) diawali teks ini.
+  bool _dariKasir(Catatan c) => c.keterangan.startsWith('Penjualan kasir');
+
+  // ---------- Penyimpanan lokal ----------
+  Future<void> muat() async {
+    try {
+      final hasil = await muatKeuangan();
+      if (!mounted) return;
+      setState(() {
+        catatan = hasil;
+        memuat = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => memuat = false);
+      _pesan('Gagal memuat data keuangan');
+    }
+  }
+
+  Future<bool> _simpan() async {
+    try {
+      await simpanKeuangan(catatan);
+      return true;
+    } catch (_) {
+      _pesan('Gagal menyimpan, coba lagi');
+      return false;
+    }
+  }
 
   // ---------- Hitungan ----------
   int get totalMasuk => catatan
@@ -64,8 +92,9 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
     final ket = TextEditingController();
     String jenis = 'masuk';
     DateTime tanggalPilihan = DateTime.now();
+    String? error;
 
-    await showDialog(
+    final baru = await showDialog<Catatan>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialog) => AlertDialog(
@@ -91,6 +120,7 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
                 ),
                 TextField(
                   controller: jumlah,
+                  autofocus: true,
                   keyboardType: TextInputType.number,
                   inputFormatters: const [PemformatRibuan()],
                   decoration: const InputDecoration(
@@ -100,8 +130,9 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
                 ),
                 TextField(
                   controller: ket,
+                  textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(
-                    labelText: 'Keterangan (misal: penjualan, beli susu)',
+                    labelText: 'Keterangan (misal: beli susu)',
                   ),
                 ),
                 ListTile(
@@ -124,6 +155,16 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
                     }
                   },
                 ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(ctx).colorScheme.error,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -132,24 +173,28 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Batal'),
             ),
-            ElevatedButton(
+            FilledButton(
               onPressed: () {
                 final j = parseRupiah(jumlah.text);
-                if (j <= 0 || ket.text.trim().isEmpty) return;
-                setState(() {
-                  catatan.add(
-                    Catatan(
-                      id: DateTime.now().millisecondsSinceEpoch,
-                      jenis: jenis,
-                      jumlah: j,
-                      keterangan: ket.text.trim(),
-                      // Tanggal dari picker + jam sekarang (tanpa pemilih jam).
-                      tanggal: gabungTanggalJam(tanggalPilihan, DateTime.now()),
-                    ),
-                  );
-                });
-                simpan();
-                Navigator.pop(ctx);
+                if (j <= 0) {
+                  setDialog(() => error = 'Jumlah harus lebih dari 0');
+                  return;
+                }
+                if (ket.text.trim().isEmpty) {
+                  setDialog(() => error = 'Keterangan wajib diisi');
+                  return;
+                }
+                Navigator.pop(
+                  ctx,
+                  Catatan(
+                    id: DateTime.now().millisecondsSinceEpoch,
+                    jenis: jenis,
+                    jumlah: j,
+                    keterangan: ket.text.trim(),
+                    // Tanggal dari picker + jam sekarang.
+                    tanggal: gabungTanggalJam(tanggalPilihan, DateTime.now()),
+                  ),
+                );
               },
               child: const Text('Simpan'),
             ),
@@ -157,31 +202,105 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
         ),
       ),
     );
+
+    jumlah.dispose();
+    ket.dispose();
+    if (baru == null || !mounted) return;
+
+    setState(() => catatan.add(baru));
+    if (await _simpan()) {
+      _pesan('Catatan disimpan');
+    } else if (mounted) {
+      // Batalkan dari layar supaya tidak beda dengan data tersimpan.
+      setState(() => catatan.removeWhere((e) => e.id == baru.id));
+    }
   }
 
   Future<bool> tanyaHapus(Catatan c) => tanyaHapusDialog(
     context,
     judul: 'Hapus catatan?',
-    isi: '"${c.keterangan}" (${rupiah(c.jumlah)}) akan dihapus.',
+    isi: _dariKasir(c)
+        ? '"${c.keterangan}" (${rupiah(c.jumlah)}) adalah catatan penjualan '
+              'otomatis dari kasir. Menghapusnya akan mengurangi pemasukan '
+              'dan tidak mengembalikan stok. Lanjutkan?'
+        : '"${c.keterangan}" (${rupiah(c.jumlah)}) akan dihapus.',
   );
 
   void hapus(Catatan c) {
-    setState(() => catatan.removeWhere((e) => e.id == c.id));
-    simpan();
+    final indeks = catatan.indexWhere((e) => e.id == c.id);
+    if (indeks < 0) return;
+    setState(() => catatan.removeAt(indeks));
+    _simpan().then((ok) {
+      if (ok) {
+        _pesan('Catatan dihapus');
+      } else if (mounted) {
+        // Gagal simpan: kembalikan catatan ke posisi semula.
+        setState(() => catatan.insert(indeks, c));
+      }
+    });
   }
 
   // ---------- Tampilan ----------
+  Widget _kosong() {
+    final tema = Theme.of(context);
+    final adaFilter = filter != 'semua' && catatan.isNotEmpty;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.receipt_long_outlined,
+                size: 64, color: tema.disabledColor),
+            const SizedBox(height: 12),
+            Text(adaFilter
+                ? 'Tidak ada catatan untuk filter ini'
+                : 'Belum ada catatan'),
+            const SizedBox(height: 4),
+            Text(
+              adaFilter
+                  ? 'Coba pilih filter lain.'
+                  : 'Pemasukan dari kasir muncul otomatis.\n'
+                        'Tekan Tambah untuk mencatat pengeluaran.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Pengaman: halaman keuangan khusus owner.
+    if (!_owner) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Keuangan')),
+        body: const Center(
+          child: Text('Hanya owner yang bisa melihat keuangan'),
+        ),
+      );
+    }
     if (memuat) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+
     final data = tampil;
     return Scaffold(
-      appBar: AppBar(title: const Text('Keuangan')),
-      floatingActionButton: FloatingActionButton(
+      appBar: AppBar(
+        title: const Text('Keuangan'),
+        actions: [
+          IconButton(
+            tooltip: 'Muat ulang',
+            icon: const Icon(Icons.refresh),
+            onPressed: muat,
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
         onPressed: formTambah,
-        child: const Icon(Icons.add),
+        icon: const Icon(Icons.add),
+        label: const Text('Catat'),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: 1,
@@ -226,7 +345,7 @@ class _HalamanKeuanganState extends State<HalamanKeuangan> {
               ),
               Expanded(
                 child: data.isEmpty
-                    ? const Center(child: Text('Belum ada catatan'))
+                    ? _kosong()
                     : expanded
                     ? TabelCatatan(
                         data: data,

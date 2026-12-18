@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import '../../models/bahan.dart';
 import '../../models/kategori.dart';
 import '../../models/transaksi.dart';
+import '../../services/auth_service.dart';
 import '../../services/foto.dart';
 import '../../services/penyimpanan_kategori.dart';
+import '../../services/penyimpanan_menu.dart';
 import '../../services/penyimpanan_stok.dart';
 import '../../utils/format.dart';
 import '../../utils/tanggal.dart';
@@ -38,7 +40,17 @@ class _HalamanStokState extends State<HalamanStok> {
   String cari = '';
   Bahan? dipilih;
   bool memuat = true;
+  bool tampilNonaktif = false;
   final TextEditingController cariCtrl = TextEditingController();
+
+  bool get _owner => AuthService.instance.isOwner;
+
+  static const _labelFilter = {
+    'semua': 'Semua',
+    'menipis': 'Menipis',
+    'habis': 'Habis',
+    'kedaluwarsa': 'Kedaluwarsa',
+  };
 
   @override
   void initState() {
@@ -50,6 +62,14 @@ class _HalamanStokState extends State<HalamanStok> {
   void dispose() {
     cariCtrl.dispose();
     super.dispose();
+  }
+
+  // ---------- Helper ----------
+  void _pesan(String teks) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(content: Text(teks)));
   }
 
   // ---------- Penyimpanan lokal ----------
@@ -73,8 +93,19 @@ class _HalamanStokState extends State<HalamanStok> {
     setState(() => kategori = daftarKategori);
   }
 
-  Future<void> simpan() =>
-      simpanStok(daftarBahan: daftarBahan, riwayat: riwayat, nextId: nextId);
+  Future<bool> simpan() async {
+    try {
+      await simpanStok(
+        daftarBahan: daftarBahan,
+        riwayat: riwayat,
+        nextId: nextId,
+      );
+      return true;
+    } catch (_) {
+      _pesan('Gagal menyimpan, coba lagi');
+      return false;
+    }
+  }
 
   Kategori? cariKategori(int? id) {
     for (final k in kategori) {
@@ -89,20 +120,20 @@ class _HalamanStokState extends State<HalamanStok> {
       if (base64 == null) return;
       if (!mounted) return;
       setState(() => b.foto = base64);
-      simpan();
+      await simpan();
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Foto tidak bisa diambil')));
+      _pesan('Foto tidak bisa diambil');
     }
   }
 
   // ---------- Pencarian + filter ----------
+  int get _jumlahNonaktif => daftarBahan.where((b) => !b.aktif).length;
+
   List<Bahan> get tampil {
-    final sekarang = DateTime.now();
     final kata = cari.trim().toLowerCase();
     return daftarBahan.where((b) {
+      // Bahan yang sudah dihapus disembunyikan, kecuali diminta.
+      if (!b.aktif && !tampilNonaktif) return false;
       if (kata.isNotEmpty) {
         final namaKat = cariKategori(b.kategoriId)?.nama.toLowerCase() ?? '';
         if (!b.nama.toLowerCase().contains(kata) && !namaKat.contains(kata)) {
@@ -111,17 +142,20 @@ class _HalamanStokState extends State<HalamanStok> {
       }
       switch (filter) {
         case 'menipis':
-          return b.menipis;
+          return b.menipis || b.habis;
+        case 'habis':
+          return b.habis;
         case 'kedaluwarsa':
-          return b.kedaluwarsa != null &&
-              b.kedaluwarsa!.difference(sekarang).inHours <= 7 * 24;
+          return b.sudahKedaluwarsa || b.hampirKedaluwarsa();
         default:
           return true;
       }
     }).toList();
   }
 
+  // ---------- Tambah & ubah (owner) ----------
   Future<void> formTambah() async {
+    if (!_owner) return;
     final hasil = await tampilkanFormBahan(context, kategori: kategori);
     if (hasil == null || !mounted) return;
     if (hasil.kategoriBaru != null) await muatUlangKategori();
@@ -139,10 +173,11 @@ class _HalamanStokState extends State<HalamanStok> {
         ),
       );
     });
-    simpan();
+    if (await simpan()) _pesan('Bahan "${hasil.nama}" ditambahkan');
   }
 
   Future<void> formUbah(Bahan b) async {
+    if (!_owner) return;
     final hasil = await tampilkanFormBahan(
       context,
       awal: b,
@@ -159,59 +194,107 @@ class _HalamanStokState extends State<HalamanStok> {
       b.kategoriId = hasil.kategoriId;
       b.kedaluwarsa = hasil.kedaluwarsa;
     });
-    simpan();
+    if (await simpan()) _pesan('Bahan diperbarui');
   }
 
-  void catat(Bahan b, String jenis, double jml) {
-    if (jml <= 0) return;
-    if (jenis == 'keluar' && jml > b.jumlah) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Stok tidak cukup (tersedia ${fmt(b.jumlah)}, diminta ${fmt(jml)})',
-          ),
-        ),
+  // ---------- Catat stok masuk/keluar ----------
+  Future<void> catat(Bahan b, String jenis, double jml) async {
+    if (jml <= 0 || !b.aktif) return;
+    if (jenis == 'keluar' && !b.stokCukup(jml)) {
+      _pesan(
+        'Stok tidak cukup (tersedia ${fmt(b.jumlah)}, diminta ${fmt(jml)})',
       );
       return;
     }
     setState(() {
       b.jumlah += jenis == 'masuk' ? jml : -jml;
+      if (b.jumlah < 0) b.jumlah = 0; // jaga dari selisih desimal
       riwayat.insert(
         0,
         Transaksi(b.id, b.nama, jenis, jml, DateTime.now(), satuan: b.satuan),
       );
     });
-    simpan();
+    await simpan();
   }
 
-  void hapusBahan(Bahan b) {
+  // ---------- Hapus = nonaktifkan (soft delete) ----------
+  /// Bahan TIDAK dibuang dari daftar dan riwayatnya TIDAK dihapus.
+  Future<void> hapusBahan(Bahan b) async {
     setState(() {
-      daftarBahan.remove(b);
-      riwayat.removeWhere((t) => t.bahanId == b.id);
+      b.nonaktifkan();
       if (dipilih == b) dipilih = null;
     });
-    simpan();
+    if (await simpan()) _pesan('"${b.nama}" dihapus. Riwayat tetap tersimpan');
   }
 
-  Future<bool> tanyaHapus(Bahan b) => tanyaHapusDialog(
-    context,
-    judul: 'Hapus bahan?',
-    isi: 'Bahan "${b.nama}" dan riwayat transaksinya akan dihapus.',
-  );
+  Future<void> aktifkanBahan(Bahan b) async {
+    setState(b.aktifkanKembali);
+    if (await simpan()) _pesan('"${b.nama}" diaktifkan kembali');
+  }
+
+  Future<bool> tanyaHapus(Bahan b) async {
+    // Beri tahu kalau bahan ini dipakai resep menu aktif.
+    var pesanMenu = '';
+    try {
+      final menu = await muatMenu();
+      final dipakai = menu
+          .where((m) => m.aktif && m.resep.any((r) => r.bahanId == b.id))
+          .map((m) => m.nama)
+          .toList();
+      if (dipakai.isNotEmpty) {
+        pesanMenu =
+            '\n\nBahan ini dipakai di resep: ${dipakai.join(', ')}. '
+            'Menu tersebut tidak akan bisa dijual sampai resepnya diganti.';
+      }
+    } catch (_) {}
+    if (!mounted) return false;
+    return tanyaHapusDialog(
+      context,
+      judul: 'Hapus bahan?',
+      isi:
+          'Bahan "${b.nama}" tidak akan tampil di daftar lagi. '
+          'Riwayat transaksinya tetap tersimpan.$pesanMenu',
+    );
+  }
 
   Future<void> konfirmasiHapus(Bahan b) async {
-    if (await tanyaHapus(b) && mounted) hapusBahan(b);
+    if (await tanyaHapus(b) && mounted) await hapusBahan(b);
   }
 
   Future<void> formTransaksi(Bahan b) async {
+    if (!b.aktif) {
+      _pesan('Bahan ini sudah dihapus. Aktifkan kembali untuk mencatat stok');
+      return;
+    }
     final hasil = await tampilkanFormTransaksi(context, b);
-    if (hasil == null) return;
-    catat(b, hasil.jenis, hasil.jumlah);
+    if (hasil == null || !mounted) return;
+    await catat(b, hasil.jenis, hasil.jumlah);
+  }
+
+  Future<void> keluar() async {
+    final ya = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar?'),
+        content: const Text('Kamu akan kembali ke halaman login.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (ya == true) await AuthService.instance.logout();
   }
 
   Widget panelDetail() {
     final b = dipilih;
-    if (b == null || !daftarBahan.contains(b)) {
+    if (b == null || !daftarBahan.contains(b) || !b.aktif) {
       return const Center(child: Text('Pilih bahan di sebelah kiri'));
     }
     return PanelDetailBahan(
@@ -223,21 +306,191 @@ class _HalamanStokState extends State<HalamanStok> {
     );
   }
 
+  // ---------- Tampilan ----------
+  Widget _labelStatus(Bahan b) {
+    if (!b.aktif) return const Text('Dihapus', style: TextStyle(fontSize: 12));
+    if (b.habis) {
+      return const Text(
+        'Stok habis',
+        style: TextStyle(fontSize: 12, color: Colors.red),
+      );
+    }
+    if (b.menipis) {
+      return const Text(
+        'Stok menipis',
+        style: TextStyle(fontSize: 12, color: Colors.orange),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _kosong() {
+    final adaPencarian = cari.trim().isNotEmpty;
+    final adaFilter = filter != 'semua';
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.inventory_2_outlined,
+              size: 64,
+              color: Theme.of(context).disabledColor,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              adaPencarian
+                  ? 'Tidak ditemukan untuk "$cari"'
+                  : adaFilter
+                  ? 'Tidak ada bahan untuk filter ini'
+                  : 'Belum ada bahan',
+            ),
+            if (!adaPencarian && !adaFilter && _owner) ...[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: formTambah,
+                icon: const Icon(Icons.add),
+                label: const Text('Tambah bahan'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _itemBahan(Bahan b, bool lebar) {
+    final k = cariKategori(b.kategoriId);
+    final warnaJumlah = !b.aktif
+        ? null
+        : b.habis
+        ? Colors.red
+        : b.menipis
+        ? Colors.orange
+        : null;
+
+    Widget? aksi;
+    if (!b.aktif) {
+      if (_owner) {
+        aksi = IconButton(
+          tooltip: 'Aktifkan ${b.nama}',
+          icon: const Icon(Icons.restore),
+          onPressed: () => aktifkanBahan(b),
+        );
+      }
+    } else if (_owner) {
+      aksi = PopupMenuButton<String>(
+        tooltip: 'Aksi ${b.nama}',
+        onSelected: (v) {
+          if (v == 'ubah') formUbah(b);
+          if (v == 'hapus') konfirmasiHapus(b);
+        },
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'ubah', child: Text('Ubah')),
+          PopupMenuItem(value: 'hapus', child: Text('Hapus')),
+        ],
+      );
+    }
+
+    final tile = Opacity(
+      opacity: b.aktif ? 1 : 0.5,
+      child: ListTile(
+        selected: lebar && dipilih == b,
+        leading: GestureDetector(
+          onTap: b.aktif ? () => ambilFoto(b) : null,
+          child: b.foto != null
+              ? CircleAvatar(
+                  backgroundImage: MemoryImage(base64Decode(b.foto!)),
+                )
+              : CircleAvatar(
+                  backgroundColor: k?.warna ?? Colors.grey,
+                  child: const Icon(Icons.add_a_photo, size: 18),
+                ),
+        ),
+        title: Text(b.nama),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(k?.nama ?? 'Tanpa kategori'),
+            _labelStatus(b),
+            if (b.kedaluwarsa != null)
+              Text(
+                'Kedaluwarsa ${tanggal(b.kedaluwarsa!)} (${sisaHari(b.kedaluwarsa!)})',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: selisihHari(b.kedaluwarsa!) <= 7 ? Colors.red : null,
+                ),
+              ),
+          ],
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${fmt(b.jumlah)} ${b.satuan}',
+              style: TextStyle(fontWeight: FontWeight.bold, color: warnaJumlah),
+            ),
+            if (aksi != null) aksi,
+          ],
+        ),
+        onTap: () {
+          if (lebar && b.aktif) {
+            setState(() => dipilih = b);
+          } else {
+            formTransaksi(b);
+          }
+        },
+      ),
+    );
+
+    // Geser untuk hapus: hanya owner dan hanya bahan aktif.
+    if (!_owner || !b.aktif) return tile;
+    return Dismissible(
+      key: ValueKey(b.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        color: Colors.red,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: const Icon(Icons.delete, color: Colors.white),
+      ),
+      confirmDismiss: (_) => tanyaHapus(b),
+      onDismissed: (_) => hapusBahan(b),
+      child: tile,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (memuat) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final data = tampil;
+    final pengguna = AuthService.instance.pengguna;
     return Scaffold(
       appBar: AppBar(
         title: const Text('DapurCerdas'),
         actions: [
+          if (_owner && _jumlahNonaktif > 0)
+            IconButton(
+              tooltip: tampilNonaktif
+                  ? 'Sembunyikan bahan dihapus'
+                  : 'Tampilkan bahan dihapus ($_jumlahNonaktif)',
+              icon: Icon(
+                tampilNonaktif
+                    ? Icons.visibility_off_outlined
+                    : Icons.inventory_outlined,
+              ),
+              onPressed: () => setState(() => tampilNonaktif = !tampilNonaktif),
+            ),
           IconButton(
+            tooltip: 'Riwayat transaksi',
             icon: const Icon(Icons.history),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
+                // Kirim SEMUA bahan (termasuk nonaktif) agar riwayat akurat.
                 builder: (_) =>
                     HalamanRiwayat(riwayat, daftarBahan: daftarBahan),
               ),
@@ -248,18 +501,28 @@ class _HalamanStokState extends State<HalamanStok> {
       drawer: Drawer(
         child: ListView(
           children: [
-            const DrawerHeader(child: Text('DapurCerdas')),
-            ListTile(
-              title: const Text('Menu & Resep'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const HalamanMenu()),
-                );
-              },
+            UserAccountsDrawerHeader(
+              accountName: Text(pengguna?.nama ?? 'DapurCerdas'),
+              accountEmail: Text(pengguna?.labelPeran ?? ''),
+              currentAccountPicture: const CircleAvatar(
+                child: Icon(Icons.person),
+              ),
             ),
+            if (_owner)
+              ListTile(
+                leading: const Icon(Icons.restaurant_menu),
+                title: const Text('Menu & Resep'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const HalamanMenu()),
+                  );
+                  if (mounted) muat();
+                },
+              ),
             ListTile(
+              leading: const Icon(Icons.point_of_sale),
               title: const Text('Kasir'),
               onTap: () async {
                 Navigator.pop(context);
@@ -267,12 +530,12 @@ class _HalamanStokState extends State<HalamanStok> {
                   context,
                   MaterialPageRoute(builder: (_) => const HalamanKasir()),
                 );
-                // Penjualan di kasir memotong stok; muat ulang agar
-                // daftar bahan dan riwayat di sini mutakhir.
+                // Penjualan di kasir memotong stok; muat ulang.
                 if (mounted) muat();
               },
             ),
             ListTile(
+              leading: const Icon(Icons.delete_sweep_outlined),
               title: const Text('Bahan Terbuang'),
               onTap: () {
                 Navigator.pop(context);
@@ -284,36 +547,53 @@ class _HalamanStokState extends State<HalamanStok> {
                 );
               },
             ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Keluar'),
+              onTap: () {
+                Navigator.pop(context);
+                keluar();
+              },
+            ),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: formTambah,
-        child: const Icon(Icons.add),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: 0,
-        onDestinationSelected: (i) {
-          if (i == 1) {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const HalamanKeuangan()),
-            );
-          }
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.inventory_2_outlined),
-            selectedIcon: Icon(Icons.inventory_2),
-            label: 'Bahan',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: Icon(Icons.account_balance_wallet),
-            label: 'Keuangan',
-          ),
-        ],
-      ),
+      // Tambah bahan: owner saja.
+      floatingActionButton: _owner
+          ? FloatingActionButton.extended(
+              onPressed: formTambah,
+              icon: const Icon(Icons.add),
+              label: const Text('Bahan'),
+            )
+          : null,
+      // Tab Keuangan: owner saja. NavigationBar butuh minimal 2 tujuan,
+      // jadi untuk karyawan bar disembunyikan.
+      bottomNavigationBar: _owner
+          ? NavigationBar(
+              selectedIndex: 0,
+              onDestinationSelected: (i) {
+                if (i == 1) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const HalamanKeuangan()),
+                  );
+                }
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.inventory_2_outlined),
+                  selectedIcon: Icon(Icons.inventory_2),
+                  label: 'Bahan',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.account_balance_wallet_outlined),
+                  selectedIcon: Icon(Icons.account_balance_wallet),
+                  label: 'Keuangan',
+                ),
+              ],
+            )
+          : null,
       body: LayoutBuilder(
         builder: (context, c) {
           final lebar = c.maxWidth >= 600;
@@ -348,13 +628,13 @@ class _HalamanStokState extends State<HalamanStok> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      for (final f in ['semua', 'menipis', 'kedaluwarsa'])
+                      for (final f in _labelFilter.entries)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
-                            label: Text(f),
-                            selected: filter == f,
-                            onSelected: (_) => setState(() => filter = f),
+                            label: Text(f.value),
+                            selected: filter == f.key,
+                            onSelected: (_) => setState(() => filter = f.key),
                           ),
                         ),
                     ],
@@ -363,91 +643,16 @@ class _HalamanStokState extends State<HalamanStok> {
               ),
               Expanded(
                 child: data.isEmpty
-                    ? Center(
-                        child: Text(
-                          cari.trim().isEmpty
-                              ? 'Tidak ada bahan'
-                              : 'Tidak ditemukan untuk "$cari"',
+                    ? _kosong()
+                    : RefreshIndicator(
+                        onRefresh: muat,
+                        child: ListView.builder(
+                          // Ruang bawah supaya item terakhir tidak tertutup FAB.
+                          padding: const EdgeInsets.only(bottom: 88),
+                          itemCount: data.length,
+                          itemBuilder: (context, i) =>
+                              _itemBahan(data[i], lebar),
                         ),
-                      )
-                    : ListView.builder(
-                        itemCount: data.length,
-                        itemBuilder: (context, i) {
-                          final b = data[i];
-                          final k = cariKategori(b.kategoriId);
-                          return Dismissible(
-                            key: ValueKey(b.id),
-                            background: Container(color: Colors.red),
-                            confirmDismiss: (_) => tanyaHapus(b),
-                            onDismissed: (_) => hapusBahan(b),
-                            child: ListTile(
-                              selected: lebar && dipilih == b,
-                              leading: GestureDetector(
-                                onTap: () => ambilFoto(b),
-                                child: b.foto != null
-                                    ? CircleAvatar(
-                                        backgroundImage: MemoryImage(
-                                          base64Decode(b.foto!),
-                                        ),
-                                      )
-                                    : CircleAvatar(
-                                        backgroundColor:
-                                            k?.warna ?? Colors.grey,
-                                        child: const Icon(
-                                          Icons.add_a_photo,
-                                          size: 18,
-                                        ),
-                                      ),
-                              ),
-                              title: Text(b.nama),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(k?.nama ?? 'Tanpa kategori'),
-                                  if (b.kedaluwarsa != null)
-                                    Text(
-                                      'Kedaluwarsa ${tanggal(b.kedaluwarsa!)} (${sisaHari(b.kedaluwarsa!)})',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: selisihHari(b.kedaluwarsa!) <= 7
-                                            ? Colors.red
-                                            : null,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    '${fmt(b.jumlah)} ${b.satuan}',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: b.menipis ? Colors.red : null,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Ubah ${b.nama}',
-                                    icon: const Icon(Icons.edit_outlined),
-                                    onPressed: () => formUbah(b),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Hapus ${b.nama}',
-                                    icon: const Icon(Icons.delete_outline),
-                                    onPressed: () => konfirmasiHapus(b),
-                                  ),
-                                ],
-                              ),
-                              onTap: () {
-                                if (lebar) {
-                                  setState(() => dipilih = b);
-                                } else {
-                                  formTransaksi(b);
-                                }
-                              },
-                            ),
-                          );
-                        },
                       ),
               ),
             ],
