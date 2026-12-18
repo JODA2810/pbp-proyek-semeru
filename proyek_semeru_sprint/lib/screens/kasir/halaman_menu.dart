@@ -249,7 +249,7 @@ class _HalamanMenuState extends State<HalamanMenu> {
                     // Ruang bawah supaya item terakhir tidak tertutup FAB.
                     padding: const EdgeInsets.only(bottom: 88),
                     itemCount: daftar.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, i) {
                       final m = daftar[i];
                       return Opacity(

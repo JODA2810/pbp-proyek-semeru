@@ -431,7 +431,7 @@ class _HalamanStokState extends State<HalamanStok> {
               '${fmt(b.jumlah)} ${b.satuan}',
               style: TextStyle(fontWeight: FontWeight.bold, color: warnaJumlah),
             ),
-            if (aksi != null) aksi,
+            ?aksi,
           ],
         ),
         onTap: () {
