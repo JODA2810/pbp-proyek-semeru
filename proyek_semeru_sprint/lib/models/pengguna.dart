@@ -36,8 +36,7 @@ class Pengguna {
   static String hash(String password, String salt) =>
       sha256.convert(utf8.encode('$salt:$password')).toString();
 
-  bool cocokPassword(String password) =>
-      hash(password, salt) == passwordHash;
+  bool cocokPassword(String password) => hash(password, salt) == passwordHash;
 
   factory Pengguna.baru({
     required int id,
@@ -62,35 +61,34 @@ class Pengguna {
     String? salt,
     String? passwordHash,
     bool? aktif,
-  }) =>
-      Pengguna(
-        id: id,
-        nama: nama ?? this.nama,
-        username: username,
-        peran: peran,
-        salt: salt ?? this.salt,
-        passwordHash: passwordHash ?? this.passwordHash,
-        aktif: aktif ?? this.aktif,
-      );
+  }) => Pengguna(
+    id: id,
+    nama: nama ?? this.nama,
+    username: username ?? this.username,
+    peran: peran,
+    salt: salt ?? this.salt,
+    passwordHash: passwordHash ?? this.passwordHash,
+    aktif: aktif ?? this.aktif,
+  );
 
   // ---------- JSON ----------
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'nama': nama,
-        'username': username,
-        'peran': peran.name,
-        'salt': salt,
-        'passwordHash': passwordHash,
-        'aktif': aktif,
-      };
+    'id': id,
+    'nama': nama,
+    'username': username,
+    'peran': peran.name,
+    'salt': salt,
+    'passwordHash': passwordHash,
+    'aktif': aktif,
+  };
 
   factory Pengguna.fromJson(Map<String, dynamic> j) => Pengguna(
-        id: j['id'] as int,
-        nama: j['nama'] as String,
-        username: j['username'] as String,
-        peran: j['peran'] == 'owner' ? Peran.owner : Peran.karyawan,
-        salt: j['salt'] as String,
-        passwordHash: j['passwordHash'] as String,
-        aktif: (j['aktif'] as bool?) ?? true,
-      );
+    id: j['id'] as int,
+    nama: j['nama'] as String,
+    username: j['username'] as String,
+    peran: j['peran'] == 'owner' ? Peran.owner : Peran.karyawan,
+    salt: j['salt'] as String,
+    passwordHash: j['passwordHash'] as String,
+    aktif: (j['aktif'] as bool?) ?? true,
+  );
 }
