@@ -115,15 +115,16 @@ class AuthService extends ChangeNotifier {
       return 'Username sudah dipakai';
     }
 
-    final idBaru =
-        _daftar.fold<int>(0, (m, p) => p.id > m ? p.id : m) + 1;
-    _daftar.add(Pengguna.baru(
-      id: idBaru,
-      nama: nama,
-      username: u,
-      password: password,
-      peran: peran,
-    ));
+    final idBaru = _daftar.fold<int>(0, (m, p) => p.id > m ? p.id : m) + 1;
+    _daftar.add(
+      Pengguna.baru(
+        id: idBaru,
+        nama: nama,
+        username: u,
+        password: password,
+        peran: peran,
+      ),
+    );
     await _simpan();
     notifyListeners();
     return null;
@@ -145,14 +146,27 @@ class AuthService extends ChangeNotifier {
     final p = _aktif;
     if (p == null) return 'Belum login';
     if (!p.cocokPassword(lama)) return 'Password lama salah';
+    return _setPassword(p.id, baru);
+  }
+
+  /// Ganti password akun mana pun (khusus owner, untuk akun yang lupa).
+  Future<String?> gantiPasswordPengguna(int id, String baru) async {
+    if (!isOwner) return 'Hanya owner yang bisa mengganti password akun lain';
+    return _setPassword(id, baru);
+  }
+
+  Future<String?> _setPassword(int id, String baru) async {
     if (baru.length < 6) return 'Password baru minimal 6 karakter';
+    final i = _daftar.indexWhere((x) => x.id == id);
+    if (i < 0) return 'Akun tidak ditemukan';
 
     final salt = Pengguna.buatSalt();
-    final diperbarui =
-        p.copyWith(salt: salt, passwordHash: Pengguna.hash(baru, salt));
-    final i = _daftar.indexWhere((x) => x.id == p.id);
+    final diperbarui = _daftar[i].copyWith(
+      salt: salt,
+      passwordHash: Pengguna.hash(baru, salt),
+    );
     _daftar[i] = diperbarui;
-    _aktif = diperbarui;
+    if (_aktif?.id == id) _aktif = diperbarui;
     await _simpan();
     notifyListeners();
     return null;

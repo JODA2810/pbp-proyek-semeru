@@ -16,6 +16,7 @@ import '../../widgets/dialog_hapus.dart';
 import '../../widgets/form_bahan.dart';
 import '../../widgets/form_transaksi.dart';
 import '../../widgets/panel_detail_bahan.dart';
+import '../auth/kelola_akun.dart';
 import '../kasir/halaman_kasir.dart';
 import '../kasir/halaman_menu.dart';
 import '../keuangan/halaman_keuangan.dart';
@@ -508,6 +509,18 @@ class _HalamanStokState extends State<HalamanStok> {
                 child: Icon(Icons.person),
               ),
             ),
+            if (_owner)
+              ListTile(
+                leading: const Icon(Icons.manage_accounts),
+                title: const Text('Kelola Akun'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const KelolaAkun()),
+                  );
+                },
+              ),
             if (_owner)
               ListTile(
                 leading: const Icon(Icons.restaurant_menu),

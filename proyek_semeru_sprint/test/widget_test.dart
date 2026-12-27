@@ -1,10 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:proyek_semeru_sprint/main.dart';
+import 'package:proyek_semeru_sprint/services/auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    // AuthGate menahan halaman utama sampai login; masuk sebagai owner.
+    await AuthService.instance.init();
+    await AuthService.instance.login('owner', 'owner123');
+  });
+
+  tearDown(() async {
+    await AuthService.instance.logout();
+  });
 
   testWidgets('lebar 400: satu kolom, tanpa panel detail', (t) async {
     t.view.physicalSize = const Size(400, 800);
