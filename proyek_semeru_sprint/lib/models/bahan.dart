@@ -15,6 +15,9 @@ const daftarSatuan = [
   'sendok',
 ];
 
+/// Toleransi untuk perbandingan double (menghindari error 0.1 + 0.2 != 0.3).
+const _epsilon = 1e-9;
+
 class Bahan {
   int id;
   String nama;
@@ -25,6 +28,13 @@ class Bahan {
   int? kategoriId;
   String? foto;
 
+  /// false = bahan sudah "dihapus" (soft delete). Datanya tetap tersimpan
+  /// supaya riwayat stok, resep lama, dan transaksi tidak rusak.
+  bool aktif;
+
+  /// Kapan bahan dinonaktifkan (null kalau masih aktif).
+  DateTime? dihapusPada;
+
   Bahan({
     required this.id,
     required this.nama,
@@ -34,9 +44,55 @@ class Bahan {
     this.kedaluwarsa,
     this.kategoriId,
     this.foto,
+    this.aktif = true,
+    this.dihapusPada,
   });
 
-  bool get menipis => jumlah <= batasMinimum;
+  // ---------- Status stok ----------
+
+  /// Stok benar-benar habis.
+  bool get habis => jumlah <= _epsilon;
+
+  /// Stok di bawah/sama dengan batas minimum, tapi belum habis.
+  bool get menipis => !habis && jumlah <= batasMinimum;
+
+  /// Apakah stok cukup untuk memenuhi [dibutuhkan] (dalam satuan bahan ini).
+  bool stokCukup(double dibutuhkan) => jumlah + _epsilon >= dibutuhkan;
+
+  // ---------- Kedaluwarsa ----------
+
+  bool get sudahKedaluwarsa {
+    if (kedaluwarsa == null) return false;
+    final hariIni = DateTime.now();
+    final batas = DateTime(
+      kedaluwarsa!.year,
+      kedaluwarsa!.month,
+      kedaluwarsa!.day,
+    );
+    return batas.isBefore(DateTime(hariIni.year, hariIni.month, hariIni.day));
+  }
+
+  /// Kedaluwarsa dalam [hari] hari ke depan (default 7) dan belum lewat.
+  bool hampirKedaluwarsa({int hari = 7}) {
+    if (kedaluwarsa == null || sudahKedaluwarsa) return false;
+    return kedaluwarsa!.difference(DateTime.now()).inDays <= hari;
+  }
+
+  // ---------- Soft delete ----------
+
+  /// Tandai bahan sebagai dihapus tanpa menghilangkan datanya.
+  void nonaktifkan() {
+    aktif = false;
+    dihapusPada = DateTime.now();
+  }
+
+  /// Kembalikan bahan yang sebelumnya dinonaktifkan.
+  void aktifkanKembali() {
+    aktif = true;
+    dihapusPada = null;
+  }
+
+  // ---------- JSON ----------
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -47,19 +103,29 @@ class Bahan {
     'kedaluwarsa': kedaluwarsa?.toIso8601String(),
     'kategoriId': kategoriId,
     'foto': foto,
+    'aktif': aktif,
+    'dihapusPada': dihapusPada?.toIso8601String(),
   };
 
-  factory Bahan.fromJson(Map<String, dynamic> j) => Bahan(
-    id: j['id'] as int,
-    nama: j['nama'] as String,
-    // Data lama yang satuan-nya masih 'pak' dinormalisasi ke 'pack'.
-    satuan: (j['satuan'] as String) == 'pak' ? 'pack' : j['satuan'] as String,
-    jumlah: (j['jumlah'] as num).toDouble(),
-    batasMinimum: (j['batasMinimum'] as num).toDouble(),
-    kedaluwarsa: j['kedaluwarsa'] == null
-        ? null
-        : DateTime.parse(j['kedaluwarsa'] as String),
-    kategoriId: j['kategoriId'] as int?,
-    foto: j['foto'] as String?,
-  );
+  factory Bahan.fromJson(Map<String, dynamic> j) {
+    final satuanMentah = (j['satuan'] as String?) ?? 'pcs';
+    return Bahan(
+      id: j['id'] as int,
+      nama: j['nama'] as String,
+      // Data lama yang satuan-nya masih 'pak' dinormalisasi ke 'pack'.
+      satuan: satuanMentah == 'pak' ? 'pack' : satuanMentah,
+      jumlah: (j['jumlah'] as num?)?.toDouble() ?? 0,
+      batasMinimum: (j['batasMinimum'] as num?)?.toDouble() ?? 0,
+      kedaluwarsa: j['kedaluwarsa'] == null
+          ? null
+          : DateTime.tryParse(j['kedaluwarsa'] as String),
+      kategoriId: j['kategoriId'] as int?,
+      foto: j['foto'] as String?,
+      // Data lama belum punya field 'aktif', anggap masih aktif.
+      aktif: (j['aktif'] as bool?) ?? true,
+      dihapusPada: j['dihapusPada'] == null
+          ? null
+          : DateTime.tryParse(j['dihapusPada'] as String),
+    );
+  }
 }
